@@ -1,6 +1,8 @@
 import re
-from fastapi import FastAPI
+from fastapi import FastAPI, UploadFile, File
 from pydantic import BaseModel
+from io import BytesIO
+from pypdf import PdfReader
 
 app = FastAPI(title="AI Resume Analyzer")
 
@@ -42,4 +44,19 @@ def match_resume(data: MatchInput):
         "matched_skills": matched_skills,
         "missing_skills": missing_skills,
         "match_score": match_score,
+    }
+
+@app.post("/analyze-pdf")
+async def analyze_pdf(file: UploadFile = File(...)):
+    content = await file.read()
+    reader = PdfReader(BytesIO(content))
+    text = ""
+    for page in reader.pages:
+        text += page.extract_text() or ""
+    found_skills = extract_skills(text)
+    return {
+        "filename": file.filename,
+        "pages": len(reader.pages),
+        "skills_found": found_skills,
+        "total_skills": len(found_skills),
     }
