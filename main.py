@@ -10,6 +10,7 @@ from database import Base, engine, get_db
 from models import Analysis, User
 from auth import create_access_token, decode_access_token, hash_password, verify_password
 from fastapi.security import  HTTPAuthorizationCredentials, HTTPBearer
+from ml import text_similarity
 
 app = FastAPI(title="AI Resume Analyzer")
 Base.metadata.create_all(bind=engine)
@@ -159,4 +160,38 @@ def login(data: LoginInput, db: Session = Depends(get_db)):
     return {
         "access_token": create_access_token(user.id),
         "token_type": "bearer",
+    }
+
+@app.post("/match-ml")
+def match_ml(
+    data: MatchInput,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    resume_skills = extract_skills(data.resume_text)
+    job_skills = extract_skills(data.job_description)
+    matched_skills = [skill for skill in job_skills if skill in resume_skills]
+    missing_skills = [skill for skill in job_skills if skill not in resume_skills]
+    skill_score = (
+        round(len(matched_skills) / len(job_skills) * 100, 2) if job_skills else 0
+    )
+    similarity_score = text_similarity(data.resume_text, data.job_description)
+    record = Analysis(
+        user_id=current_user.id,
+        resume_text=data.resume_text,
+        job_description=data.job_description,
+        skills_found=resume_skills,
+        matched_skills=matched_skills,
+        missing_skills=missing_skills,
+        match_score=similarity_score,
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return {
+        "id": record.id,
+        "matched_skills": matched_skills,
+        "missing_skills": missing_skills,
+        "skill_score": skill_score,
+        "similarity_score": similarity_score,
     }
